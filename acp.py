@@ -1,68 +1,71 @@
 # ================================
-# DANCE CLASS JUDGE
+# POSTER STUDIO
 # ================================
 
 # ---------- SETUP (given to you) ----------
 import numpy as np
 
-# The pose AI's arm points for one dancer at three moments, as (x, y, sure) in pixels.
-# 5 and 6 = shoulders, 7 and 8 = elbows, 9 and 10 = wrists.
-moments = {
-    "Moment 1": {5: (220, 200, 0.9), 7: (160, 197, 0.8), 9: (100, 195, 0.9),
-                 6: (300, 200, 0.9), 8: (360, 198, 0.9), 10: (420, 196, 0.8)},
-    "Moment 2": {5: (220, 200, 0.9), 7: (180, 160, 0.9), 9: (150, 110, 0.7),
-                 6: (300, 200, 0.9), 8: (350, 170, 0.8), 10: (400, 140, 0.9)},
-    "Moment 3": {5: (220, 200, 0.9), 7: (160, 200, 0.6), 9: (100, 200, 0.1),
-                 6: (300, 200, 0.9), 8: (360, 200, 0.9), 10: (420, 200, 0.2)},
-}
-TARGET = [180, 180, 0, 0]        # the teacher's pose, a T-pose: left upper, left lower, right upper, right lower
-print("Moments:", len(moments), " target:", TARGET)
+rng = np.random.default_rng(6)
+photo = rng.integers(0, 256, (6, 8, 3)).astype(np.uint8)   # a tiny 6 x 8 camera picture, BGR like OpenCV
+matte = np.zeros((6, 8)); matte[1:6, 3:6] = 1.0; matte[1:6, 2] = 0.5   # the cut-out: 1 = the student, 0 = the room, 0.5 = the edge
+STYLES = {name: np.random.default_rng(seed).normal(0, 1, (1, 1, 1, 100)).astype(np.float32)
+          for name, seed in [("Comic", 1), ("Dream", 2), ("Neon", 3)]}   # 100 style numbers for each poster style
+TIMES = {"camera picture": 0.033, "painting": 0.18, "cut-out": 0.1}         # seconds for one of each, on the club laptop
 
-# ---------- PART 1: unsure points ----------
-print("\nPART 1: Unsure points")
-for name, pts in moments.items():
-    unsure = sorted([k for k, (_, _, sure) in pts.items() if sure < 0.3])
-    print(f"{name}: {unsure}")
 
-# ---------- PART 2: arm angles ----------
-print("\nPART 2: Arm angles")
-def _seg_angle(p1, p2):
-    dx = p2[0] - p1[0]
-    dy = p2[1] - p1[1]
-    return float(np.degrees(np.arctan2(dy, dx)) % 360.0)
+def poster_ai(content_image, style_numbers):   # a stand-in for the any-style network: RGB 0..1 in, RGB 0..1 out
+    if content_image.ndim != 4:
+        raise ValueError(f"Invalid rank for input: content_image Got: {content_image.ndim} Expected: 4")
+    if content_image.max() > 1:
+        raise ValueError(f"content_image must be 0 to 1, got numbers up to {content_image.max():.0f}")
+    colour = 1 / (1 + np.exp(-style_numbers.reshape(100)[:3]))              # the style's own colour, from its numbers
+    return content_image * 0.4 + colour * 0.6
 
-def arm_angles(points):
-    left_upper = _seg_angle(points[5], points[7])
-    left_lower = _seg_angle(points[7], points[9])
-    right_upper = _seg_angle(points[6], points[8])
-    right_lower = _seg_angle(points[8], points[10])
-    return [left_upper, left_lower, right_upper, right_lower]
 
-for name, pts in moments.items():
-    rounded = [int(round(a)) for a in arm_angles(pts)]
-    print(f"{name}: {rounded}")
+print("Photo:", photo.shape, " styles:", list(STYLES))
 
-# ---------- PART 3: scores ----------
-print("\nPART 3: Scores")
-def _short_diff(a, b):
-    d = abs(a - b) % 360.0
-    return min(d, 360.0 - d)
+# ---------- PART 1: picture in ----------
+print("\nPART 1: Ready for the AI")
+# Convert BGR -> RGB, scale 0..255 -> 0..1, and add batch axis -> shape (1, 6, 8, 3)
+rgb_photo = photo[..., ::-1].astype(np.float32) / 255.0
+x = rgb_photo[np.newaxis, ...]
+print(f"Shape: {x.shape}, Min: {x.min():.2f}, Max: {x.max():.2f}")
 
-def score(points, target):
-    if any(points[k][2] < 0.3 for k in (5, 6, 7, 8, 9, 10)):
-        return 0.0
-    angles = arm_angles(points)
-    mean_diff = float(np.mean([_short_diff(a, t) for a, t in zip(angles, target)]))
-    return max(0.0, 100.0 - mean_diff)
+# ---------- PART 2: one network, any style ----------
+print("\nPART 2: Three posters, one AI")
+posters = {}
+for name, style_vec in STYLES.items():
+    out_rgb = poster_ai(x, style_vec)[0]  # shape (6, 8, 3), RGB in [0, 1]
+    bgr_u8 = np.clip(np.round(out_rgb[..., ::-1] * 255.0), 0, 255).astype(np.uint8)
+    posters[name] = bgr_u8
+    mean_b, mean_g, mean_r = np.round(bgr_u8.mean(axis=(0, 1))).astype(int)
+    print(f"{name}: shape={bgr_u8.shape}, avg BGR=({mean_b}, {mean_g}, {mean_r})")
 
-scores = {}
-for name, pts in moments.items():
-    scores[name] = int(round(score(pts, TARGET)))
-print("Scores:", scores)
+# ---------- PART 3: keep the student real ----------
+print("\nPART 3: Dream poster, student kept real")
+dream = posters["Dream"]
+m = matte[..., np.newaxis]  # shape (6, 8, 1) to broadcast across B, G, R
+final = np.clip(
+    np.round(photo.astype(np.float64) * m + dream.astype(np.float64) * (1.0 - m)),
+    0,
+    255,
+).astype(np.uint8)
 
-# ---------- PART 4: the judge ----------
-print("\nPART 4: The judge")
-best_moment = max(scores, key=lambda k: scores[k])
-best_score = scores[best_moment]
-verdict = "PASS" if best_score >= 80 else "TRY AGAIN"
-print(f"{best_moment}: {best_score} -> {verdict}")
+for label, (r, c) in [("room (0, 0)", (0, 0)), ("student (2, 4)", (2, 4)), ("edge (2, 2)", (2, 2))]:
+    print(
+        f"{label} -> final: {final[r, c].tolist()}, "
+        f"photo: {photo[r, c].tolist()}, poster: {dream[r, c].tolist()}"
+    )
+
+exact_photo_pixels = int(np.all(final == photo, axis=-1).sum())
+print(f"Pixels where final is exactly photo: {exact_photo_pixels} / {photo.shape[0] * photo.shape[1]}")
+
+# ---------- PART 4: background threads ----------
+print("\nPART 4: Pictures per second")
+total_time = sum(TIMES.values())
+fps_serial = 1.0 / total_time
+print(f"Sequential pictures per second: {fps_serial:.2f} (total time per picture: {total_time:.3f}s)")
+
+for stage, seconds in TIMES.items():
+    rate = 1.0 / seconds
+    print(f"  {stage}: {rate:.1f} /s")
