@@ -50,3 +50,5 @@
 [  8.1 s -  26.7 s] But oh
 [ 26.7 s -  51.8 s] Respect no power set. We didn't use power set. Oh
 
+17:10:04  Whisper heard 0.0 s of the 1.1 s recording
+
