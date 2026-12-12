@@ -1,5 +1,13 @@
 numpy
 
-opencv-python
-
 onnxruntime
+
+soundfile
+
+sounddevice
+
+phonemizer
+
+espeakng-loader
+
+huggingface-hub
