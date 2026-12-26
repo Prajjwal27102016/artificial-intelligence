@@ -1,15 +1,2 @@
-numpy
-
-onnxruntime
-
-sherpa-onnx
-
-faster-whisper
-
-soundfile
-
-sounddevice
-
-phonemizer
-
-espeakng-loader
+openai
+python-dotenv

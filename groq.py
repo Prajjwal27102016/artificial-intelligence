@@ -48,4 +48,3 @@ def generate_response(prompt: str, temperature: float = 0.3, max_tokens: int = 5
         "3) Pick another model from https://console.groq.com/docs/models and put it in GROQ_MODELS in .env.\n"
         f"Details: {type(last_err).__name__}: {last_err}"
     )
-
